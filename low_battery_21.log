@@ -1,0 +1,80 @@
+SmartEV controller start: charge 21.0 %
+[t=00] CAN  0x100 driver requests 40 km/h
+[t=00] CAN  0x101 media ON
+[t=00] STATE STOPPED -> CRUISE (driver), target 40 km/h
+[t=00] ROUTE initial A*, 14 moves: (0,0)(0,1)(0,2)(0,3)(0,4)(0,5)(0,6)(0,7)(1,7)(2,7)(3,7)(4,7)(5,7)(6,7)(7,7)
+[t=00] DASH speed  10.0 km/h | duty 100.0 % | charge  20.44 % | CRUISE  (driver) | media on    | warnings: none
+[t=01] BATT charge 19.89 % < 20 % -> limit 30 km/h
+[t=02] STATE CRUISE -> SLOW (low battery), target 30 km/h
+[t=05] ROUTE moved to (0,1)
+[t=05] DASH speed  27.1 km/h | duty  17.7 % | charge  17.67 % | SLOW    (low battery) | media on    | warnings: LOW_BATT
+[t=10] CAN  0x100 driver requests 90 km/h
+[t=10] ROUTE moved to (0,2)
+[t=10] DASH speed  29.7 km/h | duty   8.3 % | charge  14.89 % | SLOW    (low battery) | media on    | warnings: LOW_BATT
+[t=15] SEC  REJECT id=0x666 len=2 chk=0x11 : unknown ID
+[t=15] SEC  REJECT id=0x100 len=3 chk=0x7A : wrong length (expected 1 for SPEED_REQ)
+[t=15] ROUTE moved to (0,3)
+[t=15] DASH speed  30.0 km/h | duty   6.0 % | charge  12.11 % | SLOW    (low battery) | media on    | warnings: LOW_BATT,CAN_ATTACK
+[t=16] SEC  FLOOD id=0x100 (SPEED_REQ): 8 frames in one tick, first 5 accepted, 3 dropped
+[t=17] SEC  REJECT id=0x100 len=1 chk=0xCC : bad checksum (expected 0x96)
+[t=20] FUSE lidar 18.00 m, camera 19.00 m -> fused 18.20 m (var 0.032), TTC 1.82 s < 2.0 s -> BRAKE
+[t=20] STATE SLOW -> BRAKE (obstacle), target 0 km/h
+[t=20] ROUTE moved to (0,4)
+[t=20] DASH speed  10.0 km/h | duty   0.0 % | charge  10.29 % | BRAKE   (obstacle) | media muted | warnings: LOW_BATT,OBSTACLE
+[t=22] STATE BRAKE -> STOPPED (obstacle), target 0 km/h
+[t=25] CAN  0x160 road closed at row 4 col 7 -> replan
+[t=25] ROUTE replanned from (0,4), 18 moves: (0,4)(0,3)(0,2)(0,1)(0,0)(1,0)(2,0)(2,1)(3,1)(4,1)(5,1)(6,1)(6,2)(6,3)(6,4)(6,5)(7,5)(7,6)(7,7)
+[t=25] DASH speed   0.0 km/h | duty   0.0 % | charge  10.49 % | STOPPED (obstacle) | media on    | warnings: LOW_BATT,OBSTACLE
+[t=30] FUSE obstacle cleared
+[t=30] STATE STOPPED -> SLOW (low battery), target 30 km/h
+[t=30] ROUTE moved to (0,3)
+[t=30] DASH speed   9.3 km/h | duty  93.0 % | charge   9.93 % | SLOW    (low battery) | media on    | warnings: LOW_BATT
+[t=35] V2V  dropped packet "ACCEL" (5 bytes)
+[t=35] V2V  BRAKE received -> limit 20 km/h until t=40
+[t=35] STATE SLOW -> SLOW (V2V), target 20 km/h
+[t=35] ROUTE moved to (0,2)
+[t=35] DASH speed  20.0 km/h | duty   0.0 % | charge   7.82 % | SLOW    (V2V) | media on    | warnings: LOW_BATT,V2V_BRAKE
+[t=40] V2V  hold ended
+[t=40] STATE SLOW -> SLOW (low battery), target 30 km/h
+[t=40] ROUTE moved to (0,1)
+[t=40] DASH speed  22.1 km/h | duty  33.9 % | charge   5.04 % | SLOW    (low battery) | media on    | warnings: LOW_BATT
+[t=45] HEAT coolant 95 C >= 90 -> fan ON
+[t=45] ROUTE moved to (0,0)
+[t=45] DASH speed  27.9 km/h | duty  11.1 % | charge   2.26 % | SLOW    (low battery) | media on    | warnings: LOW_BATT,FAN
+[t=50] HEAT coolant 78 C <= 80 -> fan OFF
+[t=50] ROUTE moved to (1,0)
+[t=50] DASH speed  29.2 km/h | duty   7.1 % | charge   0.00 % | SLOW    (low battery) | media on    | warnings: LOW_BATT
+[t=55] HEAT battery 65 C > 60 -> STOP, stored P0A7E
+[t=55] STATE SLOW -> BRAKE (battery fault), target 0 km/h
+[t=55] ROUTE moved to (2,0)
+[t=55] DASH speed   9.5 km/h | duty   0.0 % | charge   0.40 % | BRAKE   (battery fault) | media muted | warnings: LOW_BATT,BATT_FAULT
+[t=57] STATE BRAKE -> STOPPED (battery fault), target 0 km/h
+[t=60] OBD  0x7DF req : mode 01 PID 0x0D
+[t=60] OBD  0x7E8 resp: 03 41 0D 00 00 00 00 00  -> speed 0 km/h
+[t=60] OBD  0x7DF req : mode 01 PID 0x05
+[t=60] OBD  0x7E8 resp: 03 41 05 76 00 00 00 00  -> coolant 78 C
+[t=60] OBD  0x7DF req : mode 01 PID 0x5B
+[t=60] OBD  0x7E8 resp: 03 41 5B 02 00 00 00 00  -> charge 0.8 % (raw 2)
+[t=60] OBD  0x7DF req : mode 03 (read fault codes)
+[t=60] OBD  0x7E8 resp: 04 43 01 0A 7E 00 00 00  -> P0A7E 
+[t=60] CAN  0x150 driver requests fault clear
+[t=60] DTC  clear REFUSED: battery 65 C > 60 C
+[t=60] DASH speed   0.0 km/h | duty   0.0 % | charge   0.59 % | STOPPED (battery fault) | media on    | warnings: LOW_BATT,BATT_FAULT
+[t=65] CAN  0x150 driver requests fault clear
+[t=65] DTC  cleared (battery 40 C) -> resume driving
+[t=65] STATE STOPPED -> SLOW (low battery), target 30 km/h
+[t=65] ROUTE moved to (2,1)
+[t=65] DASH speed   9.3 km/h | duty  93.0 % | charge   0.03 % | SLOW    (low battery) | media on    | warnings: LOW_BATT
+[t=70] ROUTE moved to (3,1)
+[t=70] DASH speed  27.0 km/h | duty  21.7 % | charge   0.00 % | SLOW    (low battery) | media on    | warnings: LOW_BATT
+
+=========== DRIVE SUMMARY ===========
+final speed      : 27.0 km/h (SLOW)
+final charge     : 0.00 %
+route position   : row 3 col 1
+frames accepted  : 179
+frames rejected  : 6
+V2V dropped      : 1
+fault codes      :
+       (no fault codes)
+sensor process   : exit 0

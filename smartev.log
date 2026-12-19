@@ -1,0 +1,78 @@
+SmartEV controller start: charge 80.0 %
+[t=00] CAN  0x100 driver requests 40 km/h
+[t=00] CAN  0x101 media ON
+[t=00] STATE STOPPED -> CRUISE (driver), target 40 km/h
+[t=00] ROUTE initial A*, 14 moves: (0,0)(0,1)(0,2)(0,3)(0,4)(0,5)(0,6)(0,7)(1,7)(2,7)(3,7)(4,7)(5,7)(6,7)(7,7)
+[t=00] DASH speed  10.0 km/h | duty 100.0 % | charge  79.44 % | CRUISE  (driver) | media on    | warnings: none
+[t=05] ROUTE moved to (0,1)
+[t=05] DASH speed  34.7 km/h | duty  29.7 % | charge  76.67 % | CRUISE  (driver) | media on    | warnings: none
+[t=10] CAN  0x100 driver requests 90 km/h
+[t=10] ROUTE moved to (0,2)
+[t=10] DASH speed  48.3 km/h | duty 100.0 % | charge  73.89 % | CRUISE  (driver) | media on    | warnings: none
+[t=15] SEC  REJECT id=0x666 len=2 chk=0x11 : unknown ID
+[t=15] SEC  REJECT id=0x100 len=3 chk=0x7A : wrong length (expected 1 for SPEED_REQ)
+[t=15] ROUTE moved to (0,3)
+[t=15] DASH speed  81.0 km/h | duty  50.1 % | charge  71.11 % | CRUISE  (driver) | media on    | warnings: OVERSPEED,CAN_ATTACK
+[t=16] SEC  FLOOD id=0x100 (SPEED_REQ): 8 frames in one tick, first 5 accepted, 3 dropped
+[t=17] SEC  REJECT id=0x100 len=1 chk=0xCC : bad checksum (expected 0x96)
+[t=20] FUSE lidar 18.00 m, camera 19.00 m -> fused 18.20 m (var 0.032), TTC 1.82 s < 2.0 s -> BRAKE
+[t=20] STATE CRUISE -> BRAKE (obstacle), target 0 km/h
+[t=20] ROUTE moved to (0,4)
+[t=20] DASH speed  67.6 km/h | duty   0.0 % | charge  69.29 % | BRAKE   (obstacle) | media muted | warnings: OBSTACLE
+[t=25] CAN  0x160 road closed at row 4 col 7 -> replan
+[t=25] STATE BRAKE -> STOPPED (obstacle), target 0 km/h
+[t=25] ROUTE replanned from (0,4), 18 moves: (0,4)(0,3)(0,2)(0,1)(0,0)(1,0)(2,0)(2,1)(3,1)(4,1)(5,1)(6,1)(6,2)(6,3)(6,4)(6,5)(7,5)(7,6)(7,7)
+[t=25] DASH speed   0.0 km/h | duty   0.0 % | charge  70.64 % | STOPPED (obstacle) | media on    | warnings: OBSTACLE
+[t=30] FUSE obstacle cleared
+[t=30] STATE STOPPED -> CRUISE (driver), target 90 km/h
+[t=30] ROUTE moved to (0,3)
+[t=30] DASH speed  10.0 km/h | duty 100.0 % | charge  70.09 % | CRUISE  (driver) | media on    | warnings: none
+[t=35] V2V  dropped packet "ACCEL" (5 bytes)
+[t=35] V2V  BRAKE received -> limit 20 km/h until t=40
+[t=35] STATE CRUISE -> SLOW (V2V), target 20 km/h
+[t=35] ROUTE moved to (0,2)
+[t=35] DASH speed  28.0 km/h | duty   0.0 % | charge  68.26 % | SLOW    (V2V) | media on    | warnings: V2V_BRAKE
+[t=40] V2V  hold ended
+[t=40] STATE SLOW -> CRUISE (driver), target 90 km/h
+[t=40] ROUTE moved to (0,1)
+[t=40] DASH speed  29.0 km/h | duty 100.0 % | charge  66.76 % | CRUISE  (driver) | media on    | warnings: none
+[t=45] HEAT coolant 95 C >= 90 -> fan ON
+[t=45] ROUTE moved to (0,0)
+[t=45] DASH speed  71.6 km/h | duty  75.2 % | charge  63.98 % | CRUISE  (driver) | media on    | warnings: FAN
+[t=50] HEAT coolant 78 C <= 80 -> fan OFF
+[t=50] ROUTE moved to (1,0)
+[t=50] DASH speed  85.0 km/h | duty  29.7 % | charge  61.20 % | CRUISE  (driver) | media on    | warnings: OVERSPEED
+[t=55] HEAT battery 65 C > 60 -> STOP, stored P0A7E
+[t=55] STATE CRUISE -> BRAKE (battery fault), target 0 km/h
+[t=55] ROUTE moved to (2,0)
+[t=55] DASH speed  67.5 km/h | duty   0.0 % | charge  59.38 % | BRAKE   (battery fault) | media muted | warnings: BATT_FAULT
+[t=60] OBD  0x7DF req : mode 01 PID 0x0D
+[t=60] OBD  0x7E8 resp: 03 41 0D 00 00 00 00 00  -> speed 0 km/h
+[t=60] OBD  0x7DF req : mode 01 PID 0x05
+[t=60] OBD  0x7E8 resp: 03 41 05 76 00 00 00 00  -> coolant 78 C
+[t=60] OBD  0x7DF req : mode 01 PID 0x5B
+[t=60] OBD  0x7E8 resp: 03 41 5B 9B 00 00 00 00  -> charge 60.8 % (raw 155)
+[t=60] OBD  0x7DF req : mode 03 (read fault codes)
+[t=60] OBD  0x7E8 resp: 04 43 01 0A 7E 00 00 00  -> P0A7E 
+[t=60] CAN  0x150 driver requests fault clear
+[t=60] DTC  clear REFUSED: battery 65 C > 60 C
+[t=60] STATE BRAKE -> STOPPED (battery fault), target 0 km/h
+[t=60] DASH speed   0.0 km/h | duty   0.0 % | charge  60.73 % | STOPPED (battery fault) | media on    | warnings: BATT_FAULT
+[t=65] CAN  0x150 driver requests fault clear
+[t=65] DTC  cleared (battery 40 C) -> resume driving
+[t=65] STATE STOPPED -> CRUISE (driver), target 90 km/h
+[t=65] ROUTE moved to (2,1)
+[t=65] DASH speed  10.0 km/h | duty 100.0 % | charge  60.17 % | CRUISE  (driver) | media on    | warnings: none
+[t=70] ROUTE moved to (3,1)
+[t=70] DASH speed  57.1 km/h | duty 100.0 % | charge  57.40 % | CRUISE  (driver) | media on    | warnings: none
+
+=========== DRIVE SUMMARY ===========
+final speed      : 57.1 km/h (CRUISE)
+final charge     : 57.40 %
+route position   : row 3 col 1
+frames accepted  : 179
+frames rejected  : 6
+V2V dropped      : 1
+fault codes      :
+       (no fault codes)
+sensor process   : exit 0
