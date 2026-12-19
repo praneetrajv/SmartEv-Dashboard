@@ -1,0 +1,4 @@
+smartev
+*.o
+smartev.prev.log
+gps.prev.csv
