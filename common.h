@@ -3,7 +3,8 @@
  * ------------------------------------------------------------------
  * The ONE header both team members agree on before splitting work.
  *   Person A (comms & safety): sensors.c can.c v2v.c dtc.c obd.c thermal.c
- *   Person B (control & plan): controller.c state.c pid.c battery.c
+ *                              controller.c run.sh
+ *   Person B (control & plan): state.c pid.c battery.c
  *                              fusion.c astar.c dashboard.c
  *
  * Rule: every scenario number lives here as a #define, so in the
@@ -156,17 +157,26 @@ typedef enum {
 #define DRIVER_SPEED_T10         90u     /* km/h at 10 s  */
 #define OVERSPEED_KMH            80.0f
 
-/* PID (tune these; output clamped 0..100 % duty) */
-#define PID_KP                   2.0f
-#define PID_KI                   0.3f
+/* PID speed controller: output is PWM duty, clamped 0..100 %.
+ * Derivative acts on measured speed (no kick when the driver changes
+ * the request). Integral pauses while the output is saturated
+ * (anti-windup). Duty is also capped so the model never passes the target.
+ * Tuned on the model below: 0 -> 40 -> 90 km/h with no overshoot. */
+#define PID_KP                   3.0f
+#define PID_KI                   0.1f
 #define PID_KD                   0.5f
 #define DUTY_MIN                 0.0f
 #define DUTY_MAX                 100.0f
 
-/* Simple vehicle model: dv = K_ACCEL*duty - K_DRAG*v  (per tick) */
-#define K_ACCEL                  0.40f   /* km/h per tick per % duty */
-#define K_DRAG                   0.05f
-#define BRAKE_DECEL_KMH          20.0f   /* km/h lost per tick in BRAKE */
+/* Vehicle model, per tick:  v += K_ACCEL * duty - K_DRAG * v
+ *   100 % duty from rest = +10 km/h in one tick; steady 90 km/h needs 18 % duty.
+ * Braking (motor off, regenerative): v -= min(BRAKE_DECEL_KMH, v - target).
+ * The controller brakes when speed is more than BRAKE_MARGIN_KMH above target. */
+#define K_ACCEL                  0.10f   /* km/h per tick per % duty */
+#define K_DRAG                   0.02f   /* fraction of speed lost per tick */
+#define BRAKE_DECEL_KMH          20.0f   /* km/h lost per tick while braking */
+#define BRAKE_MARGIN_KMH         2.0f
+#define STOPPED_EPS_KMH          0.05f   /* below this the car counts as stopped */
 
 /* Mission 2: battery (coulomb counting) */
 #define BATT_CAPACITY_AH         50.0f
@@ -278,7 +288,7 @@ typedef struct vehicle {
 
     /* PID memory */
     float        pid_integral;
-    float        pid_prev_err;
+    float        pid_prev_speed;    /* for the D term (derivative on speed) */
 
     /* battery */
     float        soc_pct;

@@ -1,26 +1,46 @@
+/*
+ * dashboard.c - status line every 5 s (Mission 1)
+ * Owner: Person B
+ * Shows speed, PWM duty, battery charge, state (and why), media, warnings.
+ */
 #include "common.h"
+#include <stdio.h>
+#include <string.h>
 
-const char *state_name(veh_state_t st)
+static const struct {
+    warn_flags_t bit;
+    const char  *name;
+} warn_names[] = {
+    { W_OVERSPEED,    "OVERSPEED"  },
+    { W_LOW_BATT,     "LOW_BATT"   },
+    { W_OBSTACLE,     "OBSTACLE"   },
+    { W_V2V_BRAKE,    "V2V_BRAKE"  },
+    { W_COOLANT_HOT,  "FAN"        },
+    { W_BATT_FAULT,   "BATT_FAULT" },
+    { W_CAN_ATTACK,   "CAN_ATTACK" },
+    { W_CAN_FLOOD,    "CAN_FLOOD"  },
+    { W_ROUTE_REPLAN, "REPLAN"     },
+};
+
+static const char *media_text(const vehicle_t *v)
 {
-    switch (st) {
-        case ST_CRUISE:  return "CRUISE";
-        case ST_BRAKE:   return "BRAKE";
-        case ST_STOPPED: return "STOPPED";
-        case ST_SLOW:
-        default:         return "SLOW";
-    }
+    if (!v->media_on)
+        return "off";
+    return v->media_muted ? "muted" : "on";
 }
 
 void dashboard_task(vehicle_t *v)
 {
-    logf_t(v,
-           "[DASH t=%2us] speed=%5.1f km/h | pwm=%5.1f%% | soc=%6.2f%% | state=%-7s | media=%-5s | warn=%s (arb=%s)\n",
-           v->t,
-           v->speed_kmh,
-           v->duty_pct,
-           v->soc_pct,
-           state_name(v->state),
-           v->media_muted ? "MUTED" : "ON",
-           (v->warnings == 0U) ? "NONE" : "ACTIVE",
-           reason_name(v->reason));
+    char warn[128] = "";
+    size_t pos = 0;
+    for (size_t i = 0; i < sizeof warn_names / sizeof warn_names[0]; i++) {
+        if ((v->warnings & warn_names[i].bit) && pos < sizeof warn)
+            pos += (size_t)snprintf(warn + pos, sizeof warn - pos, "%s%s",
+                                    pos ? "," : "", warn_names[i].name);
+    }
+
+    logf_t(v, "DASH speed %5.1f km/h | duty %5.1f %% | charge %6.2f %% | "
+              "%-7s (%s) | media %-5s | warnings: %s\n",
+           v->speed_kmh, v->duty_pct, v->soc_pct, state_name(v->state),
+           reason_name(v->reason), media_text(v), pos ? warn : "none");
 }
