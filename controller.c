@@ -11,10 +11,11 @@
  *     validate -> dispatch (handler table)
  *   on ID_TICK_SYNC: run scheduler table, reset per-tick counters
  *
- * Usage: ./smartev [-f scenario.txt] [-l] [-t tick_ms] [start_charge_percent]
+ * Usage: ./smartev [-f scenario.txt] [-l] [-u] [-t tick_ms] [start_charge_percent]
  *   -f  scenario file (default scenario.txt)
  *   -l  live dashboard on the terminal (the log still goes to stdout)
- *   -t  real milliseconds per tick (default 100, or 500 with -l)
+ *   -u  send telemetry as JSON over UDP to 127.0.0.1:5006 (visual dashboard)
+ *   -t  real milliseconds per tick (default 100, or 500 with -l / -u)
  *   start charge defaults to 80 %
  */
 #define _POSIX_C_SOURCE 200809L
@@ -61,6 +62,7 @@ static const task_t tasks[] = {
     { "gps",       gps_task,       GPS_PERIOD_S  },
     { "dashboard", dashboard_task, DASH_PERIOD_S },
     { "live",      livedash_task,  1             },  /* does nothing unless -l */
+    { "telemetry", telemetry_task, 1             },  /* does nothing unless -u */
 };
 #define N_TASKS (sizeof tasks / sizeof tasks[0])
 
@@ -92,21 +94,22 @@ typedef struct {
     const char *scenario_path;
     uint32_t    tick_ms;
     float       start_soc;
+    bool        telemetry;
 } options_t;
 
 static void usage(const char *prog)
 {
-    fprintf(stderr, "usage: %s [-f scenario_file] [-l] [-t tick_ms] [start_charge 0-100]\n",
+    fprintf(stderr, "usage: %s [-f scenario_file] [-l] [-u] [-t tick_ms] [start_charge 0-100]\n",
             prog);
     exit(EXIT_FAILURE);
 }
 
 static options_t parse_options(int argc, char **argv)
 {
-    options_t o = { SCENARIO_DEFAULT_PATH, TICK_MS_DEFAULT, SOC_DEFAULT_PCT };
+    options_t o = { SCENARIO_DEFAULT_PATH, TICK_MS_DEFAULT, SOC_DEFAULT_PCT, false };
     bool tick_given = false;
     int c;
-    while ((c = getopt(argc, argv, "f:lt:")) != -1) {
+    while ((c = getopt(argc, argv, "f:lut:")) != -1) {
         char *end = NULL;
         switch (c) {
         case 'f':
@@ -114,6 +117,9 @@ static options_t parse_options(int argc, char **argv)
             break;
         case 'l':
             g_live = true;
+            break;
+        case 'u':
+            o.telemetry = true;
             break;
         case 't': {
             long ms = strtol(optarg, &end, 10);
@@ -127,7 +133,7 @@ static options_t parse_options(int argc, char **argv)
             usage(argv[0]);
         }
     }
-    if (g_live && !tick_given)
+    if ((g_live || o.telemetry) && !tick_given)
         o.tick_ms = TICK_MS_LIVE;
 
     if (optind < argc) {
@@ -217,6 +223,8 @@ int main(int argc, char **argv)
 
     /* ----- parent: controller ----- */
     close(p[1]);
+    if (opt.telemetry && telemetry_open())
+        printf("telemetry: JSON over UDP to %s:%u every tick\n", TELEMETRY_ADDR, TELEMETRY_PORT);
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_signal;
@@ -252,6 +260,7 @@ int main(int argc, char **argv)
     waitpid(g_child, &status, 0);
     if (g_live)
         livedash_finish();
+    telemetry_close();
     close(g_v2v_fd);
 
     printf("\n=========== DRIVE SUMMARY ===========\n");

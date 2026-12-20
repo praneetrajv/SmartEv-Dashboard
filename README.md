@@ -12,14 +12,15 @@ over UDP on 127.0.0.1.
 ./run.sh -f scenarios/watchdog.txt    # another scenario file
 ./run.sh -l                           # live dashboard in the terminal
 ./run.sh -l -t 1000                   # live, one tick per real second
+./run.sh -u -t 1000                   # send telemetry to a visual dashboard (Node-RED)
 ```
 
 `run.sh` compiles with `-Wall -Wextra -pedantic`, renames the previous
 `smartev.log` / `gps.csv` to `*.prev.*`, and saves the new log.
 
 Options of `./smartev`: `-f file` scenario (default `scenario.txt`),
-`-l` live dashboard, `-t ms` real time per tick (default 100, 500 with `-l`),
-then an optional start charge 0-100.
+`-l` live dashboard, `-u` UDP telemetry, `-t ms` real time per tick
+(default 100, 500 with `-l` or `-u`), then an optional start charge 0-100.
 
 ## Outputs
 
@@ -35,6 +36,21 @@ then an optional start charge 0-100.
 | Live text dashboard | `livedash.c` | `./run.sh -l` |
 | Sensor watchdog | `watchdog.c` | `./run.sh -f scenarios/watchdog.txt` |
 | Sensor plausibility check | `fusion.c` | `./run.sh -f scenarios/plausibility.txt` |
+| Telemetry for a visual dashboard | `telemetry.c` | `./run.sh -u -t 1000` with Node-RED listening on UDP 5006 |
+
+### Telemetry (-u)
+
+One JSON line per tick to UDP `127.0.0.1:5006`, built from the same snapshot
+as the live dashboard:
+
+```json
+{"t":20,"speed":67.6,"target":0.0,"duty":0.0,"soc":69.29,"state":"BRAKE",
+ "reason":"obstacle","accel":0,"brake":1,"music":"muted","fan":0,
+ "coolant":70,"battery":35,"ttc":1.82,"row":0,"col":4,"warnings":"OBSTACLE"}
+```
+
+`ttc` is -1 when there is no obstacle. If nothing is listening the packets
+are simply dropped; the drive is never affected.
 
 ### Scenario file format
 

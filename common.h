@@ -218,6 +218,10 @@ typedef enum {
 #define V2V_ADDR                 "127.0.0.1"
 #define V2V_MSG_BRAKE            "BRAKE"
 #define V2V_SPEED_KMH            20.0f
+
+/* Telemetry feed for a visual dashboard (-u) */
+#define TELEMETRY_PORT           5006u
+#define TELEMETRY_ADDR           "127.0.0.1"
 #define V2V_HOLD_S               5u
 
 /* Mission 6: thermal */
@@ -393,6 +397,9 @@ void  livedash_enable(void);                                  /* livedash.c (bon
 void  livedash_note(const char *line);                        /* livedash.c: recent events */
 void  livedash_task(vehicle_t *v);                            /* livedash.c */
 void  livedash_finish(void);                                  /* livedash.c: restore terminal */
+bool  telemetry_open(void);                                   /* telemetry.c: UDP JSON feed (-u) */
+void  telemetry_task(vehicle_t *v);
+void  telemetry_close(void);
 int   can_validate(vehicle_t *v, const can_frame_t *f);       /* can.c: 0 ok, <0 reject */
 void  can_dispatch(vehicle_t *v, const can_frame_t *f);       /* can.c: handler table   */
 void  can_new_tick(vehicle_t *v);                             /* can.c: reset flood counters */
