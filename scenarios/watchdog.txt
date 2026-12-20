@@ -1,0 +1,7 @@
+# Watchdog demo: the sensor network goes quiet twice.
+#   20 s: silent for 3 s -> after 2 s "STALE": slow to 20 km/h, then recover
+#   40 s: silent for 6 s -> STALE, then after 4 s "LOST": brake to a stop, then recover
+0       SPEED_REQ       60
+0       MEDIA           1
+20      SENSOR_SILENT   3
+40      SENSOR_SILENT   6

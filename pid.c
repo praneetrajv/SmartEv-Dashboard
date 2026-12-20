@@ -25,6 +25,7 @@ static void brake(vehicle_t *v)
     float lost = clamp_f(v->speed_kmh - v->target_kmh, 0.0f, BRAKE_DECEL_KMH);
     v->speed_kmh   -= lost;
     v->duty_pct     = DUTY_MIN;
+    v->braking      = lost > 0.0f;
     v->pid_integral = 0.0f;              /* start fresh when we accelerate again */
     battery_regen(v, lost);
 }
@@ -33,6 +34,7 @@ static void drive(vehicle_t *v)
 {
     float err   = v->target_kmh - v->speed_kmh;
     float deriv = -(v->speed_kmh - v->pid_prev_speed);
+    v->braking  = false;
 
     /* speed limiter: never command more duty than would take the car past
      * the target this tick (from the model), so a limit is never exceeded */
