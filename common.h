@@ -23,7 +23,8 @@
  * ================================================================ */
 #define SIM_DURATION_S        70u     /* total drive length (ticks)            */
 #define TICK_S                1u      /* 1 tick = 1 s of vehicle time          */
-#define TICK_REAL_US          100000u /* real sleep per tick (0.1 s; may run faster) */
+#define TICK_MS_DEFAULT       100u    /* real time per tick (program may run faster) */
+#define TICK_MS_LIVE          500u    /* slower default with the live dashboard (-l) */
 
 #define DASH_PERIOD_S         5u      /* dashboard print period                */
 #define GPS_PERIOD_S          5u      /* gps.csv log period                    */
@@ -131,13 +132,18 @@ typedef enum {
 #define W_CAN_ATTACK    (1u << 6)   /* bad ID / length / checksum      */
 #define W_CAN_FLOOD     (1u << 7)   /* flood detected                  */
 #define W_ROUTE_REPLAN  (1u << 8)   /* road closure, route replanned   */
+#define W_SENSOR_STALE  (1u << 9)   /* bonus: no sensor frame for 2 s  */
+#define W_SENSOR_LOST   (1u << 10)  /* bonus: no sensor frame for 4 s  */
+#define W_SENSOR_DISAGREE (1u << 11)/* bonus: LiDAR vs camera > 3 sigma */
 
 typedef uint16_t warn_flags_t;
 
 /* ================================================================
  * 5. States and arbitration
- * Priority (highest first): battery fault > obstacle > V2V >
- *                            low battery > driver request
+ * Priority (highest first). The brief's five rules, plus two bonus
+ * safety rules (marked *) slotted in where they belong:
+ *   battery fault > *sensors lost > obstacle > V2V > *sensors stale
+ *   > *sensors disagree > low battery > driver request
  * ================================================================ */
 typedef enum { ST_CRUISE = 0, ST_SLOW, ST_BRAKE, ST_STOPPED } veh_state_t;
 
@@ -146,15 +152,17 @@ typedef enum {
     REASON_LOW_BATT,
     REASON_V2V,
     REASON_OBSTACLE,
-    REASON_BATT_FAULT
+    REASON_BATT_FAULT,
+    REASON_SENSOR_DISAGREE,          /* bonus: plausibility check */
+    REASON_SENSOR_STALE,             /* bonus: watchdog, slow     */
+    REASON_SENSOR_LOST               /* bonus: watchdog, stop     */
 } arb_reason_t;                     /* which rule won this tick (log it!) */
 
 /* ================================================================
- * 6. Scenario constants (change these in the surprise round)
+ * 6. Controller constants
+ * WHAT happens WHEN (speeds, distances, temperatures, attacks) is in
+ * scenario.txt. The rules the controller applies are defined here.
  * ================================================================ */
-/* Mission 1/2: driver */
-#define DRIVER_SPEED_T0          40u     /* km/h at 0 s   */
-#define DRIVER_SPEED_T10         90u     /* km/h at 10 s  */
 #define OVERSPEED_KMH            80.0f
 
 /* PID speed controller: output is PWM duty, clamped 0..100 %.
@@ -188,24 +196,24 @@ typedef enum {
 /* => drain per driving tick = 100*10/3600/50*100 = 0.5556 % */
 
 /* Mission 3: obstacle + fusion */
-#define OBS_START_S              20u
-#define OBS_CLEAR_S              30u
-#define LIDAR_DIST_M             18.0f
-#define CAMERA_DIST_M            19.0f
-#define CLOSING_SPEED_MPS        10.0f
 #define LIDAR_VAR                0.04f
 #define CAMERA_VAR               0.16f
 #define TTC_BRAKE_S              2.0f
 #define REGEN_PCT_PER_KMH        0.02f   /* % SoC per km/h lost, cap 100 % */
-/* => fused = 18.2 m, var = 0.032, TTC = 1.82 s -> BRAKE */
+/* => with 18.0 m / 19.0 m at 10 m/s: fused 18.2 m, var 0.032, TTC 1.82 s -> BRAKE */
 
-/* Mission 4: route */
-#define ROAD_CLOSED_S            25u
-#define ROAD_CLOSED_ROW          4u
-#define ROAD_CLOSED_COL          7u
+/* Bonus: sensor plausibility. LiDAR and camera must agree within
+ * 3 sigma of their combined spread: 3 * sqrt(0.04 + 0.16) = 1.34 m.
+ * If not, the nearer reading is used for TTC and speed is capped. */
+#define PLAUSIBILITY_SIGMA       3.0f
+#define DISAGREE_SPEED_KMH       30.0f
+
+/* Bonus: sensor watchdog. Seconds without any valid sensor frame: */
+#define WATCHDOG_STALE_S         2u      /* -> SLOW, cap at 20 km/h */
+#define WATCHDOG_LOST_S          4u      /* -> brake to a stop      */
+#define STALE_SPEED_KMH          20.0f
 
 /* Mission 5: V2V */
-#define V2V_S                    35u
 #define V2V_PORT                 5005u
 #define V2V_ADDR                 "127.0.0.1"
 #define V2V_MSG_BRAKE            "BRAKE"
@@ -213,28 +221,12 @@ typedef enum {
 #define V2V_HOLD_S               5u
 
 /* Mission 6: thermal */
-#define COOLANT_HOT_S            45u
-#define COOLANT_HOT_C            95
-#define COOLANT_COOL_S           50u
-#define COOLANT_COOL_C           78
-#define BATT_HOT_S               55u
-#define BATT_HOT_C               65
-#define BATT_COOL_S              65u
-#define BATT_COOL_C              40
-#define COOLANT_NORMAL_C         70
+#define COOLANT_NORMAL_C         70      /* reading until the scenario sets one */
 #define BATT_NORMAL_C            35
 #define FAN_ON_C                 90
 #define FAN_OFF_C                80
 #define BATT_FAULT_C             60      /* > 60 stop; clear allowed at <= 60 */
-#define OBD_QUERY_S              60u
-#define FAULT_CLEAR_S            65u
 #define DTC_BATT_OVERTEMP        "P0A7E"
-
-/* Mission 7: attack timeline */
-#define ATTACK_BADID_S           15u
-#define ATTACK_FLOOD_S           16u
-#define ATTACK_FLOOD_COUNT       8u
-#define ATTACK_BADCHK_S          17u
 
 /* ================================================================
  * 7. Route grid (Mission 4)
@@ -283,6 +275,7 @@ typedef struct vehicle {
     float        driver_req_kmh;
     float        target_kmh;        /* after arbitration              */
     float        duty_pct;
+    bool         braking;           /* brakes applied this tick       */
     veh_state_t  state;
     arb_reason_t reason;
 
@@ -321,6 +314,7 @@ typedef struct vehicle {
     bool         fault_clear_req;   /* set by 0x150 / OBD mode 04     */
     uint8_t      id_count_this_tick[MAX_TRACKED_IDS]; /* by handler index */
     uint32_t     frames_rejected;
+    uint32_t     last_frame_t;      /* last tick with a valid frame (watchdog) */
 } vehicle_t;
 
 /* ================================================================
@@ -335,10 +329,70 @@ typedef struct {
 } task_t;
 
 /* ================================================================
- * 11. Module interfaces
+ * 11. Scenario file (bonus: "read the scenario from a file")
+ * One event per line:  <time s>  <EVENT>  [values]   # comment
+ * COOLANT, BATT_TEMP and OBSTACLE hold until changed; the rest happen once.
+ * ================================================================ */
+#define SCENARIO_DEFAULT_PATH  "scenario.txt"
+#define MAX_SCENARIO_EVENTS    256u
+#define V2V_MSG_MAX            16u
+
+typedef enum {
+    EV_SPEED_REQ,       /* km/h                      */
+    EV_MEDIA,           /* 0 | 1                     */
+    EV_OBSTACLE,        /* lidar m, camera m, m/s    */
+    EV_OBSTACLE_CLEAR,
+    EV_COOLANT,         /* degC                      */
+    EV_BATT_TEMP,       /* degC                      */
+    EV_ROAD_CLOSED,     /* row, col                  */
+    EV_V2V,             /* message word              */
+    EV_OBD_READ,        /* speed, coolant, SoC, DTCs */
+    EV_FAULT_CLEAR,
+    EV_ATTACK,          /* BAD_ID | BAD_LEN | BAD_CHK | FLOOD n */
+    EV_SENSOR_SILENT    /* seconds with no sensor frames (watchdog test) */
+} event_kind_t;
+
+typedef enum { ATK_BAD_ID, ATK_BAD_LEN, ATK_BAD_CHK, ATK_FLOOD } attack_kind_t;
+
+typedef struct {
+    uint32_t     t;
+    event_kind_t kind;
+    int          a, b;              /* integer values (speed, row/col, attack, count) */
+    float        x, y, z;           /* real values (distances, closing speed)        */
+    char         msg[V2V_MSG_MAX];  /* V2V payload                                   */
+} scenario_event_t;
+
+typedef struct {
+    scenario_event_t ev[MAX_SCENARIO_EVENTS];
+    size_t           n;             /* sorted by time, file order kept within a tick */
+} scenario_t;
+
+/* ================================================================
+ * 12. Snapshot: what the dashboards show, taken once per tick
+ * ================================================================ */
+typedef struct {
+    uint32_t     t;
+    float        speed_kmh, target_kmh, duty_pct, soc_pct, ttc_s;
+    veh_state_t  state;
+    arb_reason_t reason;
+    bool         braking, accelerating, media_on, media_muted, fan_on;
+    int16_t      coolant_c, batt_c;
+    warn_flags_t warnings;
+    cell_t       cell;              /* car's position on the map */
+} snapshot_t;
+
+/* ================================================================
+ * 13. Module interfaces
  * ================================================================ */
 /* ---- Person A ---- */
-void  sensors_run(int write_fd);                              /* sensors.c (child) */
+bool  scenario_load(const char *path, scenario_t *out);      /* scenario.c: false + message on error */
+void  sensors_run(int write_fd, const scenario_t *sc, uint32_t tick_ms); /* sensors.c (child) */
+void  watchdog_task(vehicle_t *v);                            /* watchdog.c (bonus) */
+snapshot_t snapshot_take(const vehicle_t *v);                 /* livedash.c */
+void  livedash_enable(void);                                  /* livedash.c (bonus) */
+void  livedash_note(const char *line);                        /* livedash.c: recent events */
+void  livedash_task(vehicle_t *v);                            /* livedash.c */
+void  livedash_finish(void);                                  /* livedash.c: restore terminal */
 int   can_validate(vehicle_t *v, const can_frame_t *f);       /* can.c: 0 ok, <0 reject */
 void  can_dispatch(vehicle_t *v, const can_frame_t *f);       /* can.c: handler table   */
 void  can_new_tick(vehicle_t *v);                             /* can.c: reset flood counters */
@@ -364,6 +418,7 @@ bool  astar_plan(cell_t start, cell_t goal, route_t *out);    /* astar.c */
 void  route_task(vehicle_t *v);                               /* astar.c: move + replan */
 void  gps_task(vehicle_t *v);                                 /* astar.c: gps.csv */
 void  dashboard_task(vehicle_t *v);                           /* dashboard.c */
+const char *warning_names(warn_flags_t w, char *buf, size_t len); /* dashboard.c */
 
 /* Logging helper (controller.c): printf-style, prefixes [t=NN] */
 void  logf_t(const vehicle_t *v, const char *fmt, ...)

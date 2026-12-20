@@ -2,14 +2,23 @@
  * sensors.c - the child process: plays every sensor for the 70 s drive
  * Owner: Person A
  *
+ * The drive comes from the scenario file (scenario.c), loaded and checked
+ * by the parent before fork(), so the child just plays it.
+ *
  * Each tick the child writes that tick's frames into the pipe, then an
  * ID_TICK_SYNC marker. The parent processes frames as they arrive and
  * runs its scheduler when it sees the marker, so both sides stay in step
  * no matter how fast the program runs.
  *
- * Design decision (say this in the viva): during 20-29 s the sensors
- * report the scripted values from the brief (LiDAR 18.0 m, camera 19.0 m,
- * closing 10 m/s) every tick. At 30 s they report "no object".
+ * Per tick:
+ *   1. apply this tick's events to the "held" readings (temperatures,
+ *      obstacle) and to the silence window;
+ *   2. unless the sensors are silent, send the one-off events in file
+ *      order, then the held readings (temperatures every tick, obstacle
+ *      every tick while present);
+ *   3. V2V messages go over UDP, a separate network, so silence does
+ *      not stop them;
+ *   4. the tick marker is always sent: it is the clock, not a sensor.
  */
 #define _POSIX_C_SOURCE 200809L
 #include "common.h"
@@ -21,6 +30,16 @@
 
 static int     g_fd;
 static uint8_t g_t;
+static bool    g_parent_gone;     /* write failed: controller has exited */
+
+/* readings that stay until the scenario changes them */
+static struct {
+    int      coolant_c, batt_c;
+    bool     obstacle, obstacle_cleared;
+    float    lidar_m, camera_m, closing_mps;
+    uint8_t  last_speed_req;      /* replayed by the FLOOD attack */
+    uint32_t silent_until;        /* no sensor frames while t < this */
+} held;
 
 static int write_full(int fd, const void *buf, size_t n)
 {
@@ -41,8 +60,13 @@ static int write_full(int fd, const void *buf, size_t n)
 static void send_raw(can_frame_t *f)
 {
     f->tick = g_t;
-    if (write_full(g_fd, f, sizeof *f) < 0)
-        perror("sensors: write");
+    if (g_parent_gone)
+        return;
+    if (write_full(g_fd, f, sizeof *f) < 0) {
+        if (errno != EPIPE)
+            perror("sensors: write");
+        g_parent_gone = true;     /* nobody is listening: stop the drive */
+    }
 }
 
 /* Build a correct frame: proper length and checksum. */
@@ -63,36 +87,19 @@ static void send_u8(uint16_t id, uint8_t value)
     send_frame(id, 1, &value);
 }
 
-/* ---------------- scenario schedules ---------------- */
-static int coolant_at(uint32_t t)
+static uint16_t to_cm(float metres)
 {
-    if (t >= COOLANT_COOL_S) return COOLANT_COOL_C;
-    if (t >= COOLANT_HOT_S)  return COOLANT_HOT_C;
-    return COOLANT_NORMAL_C;
+    return (uint16_t)(metres * 100.0f + 0.5f);
 }
 
-static int batt_temp_at(uint32_t t)
-{
-    if (t >= BATT_COOL_S) return BATT_COOL_C;
-    if (t >= BATT_HOT_S)  return BATT_HOT_C;
-    return BATT_NORMAL_C;
-}
-
-static void send_obstacle(uint32_t t)
+static void send_distances(uint16_t lidar_cm, uint16_t camera_cm, uint16_t closing_cms)
 {
     uint8_t d[4];
-    if (t >= OBS_START_S && t < OBS_CLEAR_S) {
-        put_u16(&d[0], (uint16_t)(LIDAR_DIST_M * 100.0f + 0.5f));
-        put_u16(&d[2], (uint16_t)(CLOSING_SPEED_MPS * 100.0f + 0.5f));
-        send_frame(ID_LIDAR, DLC_LIDAR, d);
-        put_u16(&d[0], (uint16_t)(CAMERA_DIST_M * 100.0f + 0.5f));
-        send_frame(ID_CAMERA, DLC_CAMERA, d);
-    } else if (t == OBS_CLEAR_S) {
-        put_u16(&d[0], DIST_NO_OBJECT);
-        put_u16(&d[2], 0);
-        send_frame(ID_LIDAR, DLC_LIDAR, d);
-        send_frame(ID_CAMERA, DLC_CAMERA, d);
-    }
+    put_u16(&d[0], lidar_cm);
+    put_u16(&d[2], closing_cms);
+    send_frame(ID_LIDAR, DLC_LIDAR, d);
+    put_u16(&d[0], camera_cm);
+    send_frame(ID_CAMERA, DLC_CAMERA, d);
 }
 
 static void send_obd_request(uint8_t mode, uint8_t pid)
@@ -105,86 +112,131 @@ static void send_obd_request(uint8_t mode, uint8_t pid)
 }
 
 /* ---------------- Mission 7 attacks ---------------- */
-static void attack_bad_id_and_length(void)
+static void send_attack(const scenario_event_t *ev)
 {
-    uint8_t junk[2] = { 0xDE, 0xAD };
-    send_frame(ID_ATTACK_UNKNOWN, 2, junk);          /* unknown ID 0x666    */
-
-    uint8_t bad[3] = { 120, 0, 0 };
-    send_frame(ID_SPEED_REQ, 3, bad);                /* 0x100 must be DLC 1 */
+    switch ((attack_kind_t)ev->a) {
+    case ATK_BAD_ID: {
+        uint8_t junk[2] = { 0xDE, 0xAD };
+        send_frame(ID_ATTACK_UNKNOWN, 2, junk);        /* unknown ID 0x666    */
+        break;
+    }
+    case ATK_BAD_LEN: {
+        uint8_t bad[3] = { 120, 0, 0 };
+        send_frame(ID_SPEED_REQ, 3, bad);              /* 0x100 must be DLC 1 */
+        break;
+    }
+    case ATK_FLOOD:
+        for (int i = 0; i < ev->b; i++)                /* replay the last request */
+            send_u8(ID_SPEED_REQ, held.last_speed_req);
+        break;
+    case ATK_BAD_CHK: {
+        can_frame_t f;
+        memset(&f, 0, sizeof f);
+        f.id      = ID_SPEED_REQ;
+        f.len     = DLC_SPEED_REQ;
+        f.data[0] = 150;                               /* attacker wants 150  */
+        f.chk     = (uint8_t)(can_checksum(&f) ^ 0x5A);/* corrupted           */
+        send_raw(&f);
+        break;
+    }
+    }
 }
 
-static void attack_flood(void)
+/* ---------------- one tick ---------------- */
+static void update_held(const scenario_event_t *ev)
 {
-    for (uint32_t i = 0; i < ATTACK_FLOOD_COUNT; i++)
-        send_u8(ID_SPEED_REQ, DRIVER_SPEED_T10);     /* 8 speed frames      */
+    switch (ev->kind) {
+    case EV_COOLANT:   held.coolant_c = ev->a; break;
+    case EV_BATT_TEMP: held.batt_c    = ev->a; break;
+    case EV_OBSTACLE:
+        held.obstacle    = true;
+        held.lidar_m     = ev->x;
+        held.camera_m    = ev->y;
+        held.closing_mps = ev->z;
+        break;
+    case EV_OBSTACLE_CLEAR:
+        held.obstacle         = false;
+        held.obstacle_cleared = true;            /* send "no object" once */
+        break;
+    case EV_SENSOR_SILENT:
+        held.silent_until = ev->t + (uint32_t)ev->a;
+        break;
+    default:
+        break;                                   /* one-off events: see send_event */
+    }
 }
 
-static void attack_bad_checksum(void)
+static void send_event(const scenario_event_t *ev)
 {
-    can_frame_t f;
-    memset(&f, 0, sizeof f);
-    f.id      = ID_SPEED_REQ;
-    f.len     = DLC_SPEED_REQ;
-    f.data[0] = 150;                                 /* attacker wants 150  */
-    f.chk     = (uint8_t)(can_checksum(&f) ^ 0x5A);  /* corrupted           */
-    send_raw(&f);
+    switch (ev->kind) {
+    case EV_SPEED_REQ:
+        held.last_speed_req = (uint8_t)ev->a;
+        send_u8(ID_SPEED_REQ, (uint8_t)ev->a);
+        break;
+    case EV_MEDIA:
+        send_u8(ID_MEDIA, (uint8_t)ev->a);
+        break;
+    case EV_ROAD_CLOSED: {
+        uint8_t rc[2] = { (uint8_t)ev->a, (uint8_t)ev->b };
+        send_frame(ID_ROAD_CLOSED, DLC_ROAD_CLOSED, rc);
+        break;
+    }
+    case EV_OBD_READ:
+        send_obd_request(OBD_MODE_CURRENT, OBD_PID_SPEED);
+        send_obd_request(OBD_MODE_CURRENT, OBD_PID_COOLANT);
+        send_obd_request(OBD_MODE_CURRENT, OBD_PID_HV_SOC);
+        send_obd_request(OBD_MODE_DTC, 0);
+        break;
+    case EV_FAULT_CLEAR:
+        send_u8(ID_FAULT_CLEAR, 1);
+        break;
+    case EV_ATTACK:
+        send_attack(ev);
+        break;
+    default:
+        break;                                   /* held readings and V2V: elsewhere */
+    }
+}
+
+static void send_held(void)
+{
+    send_u8(ID_COOLANT_TEMP, (uint8_t)(held.coolant_c + 40));   /* OBD style offset */
+    send_u8(ID_BATT_TEMP,    (uint8_t)(held.batt_c + 40));
+    if (held.obstacle) {
+        send_distances(to_cm(held.lidar_m), to_cm(held.camera_m), to_cm(held.closing_mps));
+    } else if (held.obstacle_cleared) {
+        send_distances(DIST_NO_OBJECT, DIST_NO_OBJECT, 0);
+        held.obstacle_cleared = false;
+    }
 }
 
 /* ---------------- main child loop ---------------- */
-void sensors_run(int write_fd)
+void sensors_run(int write_fd, const scenario_t *sc, uint32_t tick_ms)
 {
     g_fd = write_fd;
-    const struct timespec tick_sleep = { 0, (long)TICK_REAL_US * 1000L };
+    held.coolant_c = COOLANT_NORMAL_C;
+    held.batt_c    = BATT_NORMAL_C;
+    const struct timespec tick_sleep = { (time_t)(tick_ms / 1000u),
+                                         (long)(tick_ms % 1000u) * 1000000L };
+    size_t next = 0;                              /* events are sorted by time */
 
-    for (uint32_t t = 0; t <= SIM_DURATION_S; t++) {
+    for (uint32_t t = 0; t <= SIM_DURATION_S && !g_parent_gone; t++) {
         g_t = (uint8_t)t;
+        size_t first = next;
+        while (next < sc->n && sc->ev[next].t == t)
+            update_held(&sc->ev[next++]);
 
-        /* Mission 1 / 2: driver */
-        if (t == 0) {
-            send_u8(ID_SPEED_REQ, DRIVER_SPEED_T0);
-            send_u8(ID_MEDIA, 1);
+        bool silent = t < held.silent_until;
+        for (size_t i = first; i < next; i++) {
+            if (sc->ev[i].kind == EV_V2V)
+                v2v_send(sc->ev[i].msg);          /* separate network */
+            else if (!silent)
+                send_event(&sc->ev[i]);
         }
-        if (t == 10)
-            send_u8(ID_SPEED_REQ, DRIVER_SPEED_T10);
+        if (!silent)
+            send_held();
 
-        /* temperatures every tick (offset +40, OBD style) */
-        send_u8(ID_COOLANT_TEMP, (uint8_t)(coolant_at(t) + 40));
-        send_u8(ID_BATT_TEMP,    (uint8_t)(batt_temp_at(t) + 40));
-
-        /* Mission 3: obstacle */
-        send_obstacle(t);
-
-        /* Mission 4: road closed */
-        if (t == ROAD_CLOSED_S) {
-            uint8_t rc[2] = { ROAD_CLOSED_ROW, ROAD_CLOSED_COL };
-            send_frame(ID_ROAD_CLOSED, DLC_ROAD_CLOSED, rc);
-        }
-
-        /* Mission 5: V2V over UDP. A junk packet first, then BRAKE. */
-        if (t == V2V_S) {
-            v2v_send("ACCEL");
-            v2v_send(V2V_MSG_BRAKE);
-        }
-
-        /* Mission 6: OBD read and fault clear attempts */
-        if (t == OBD_QUERY_S) {
-            send_obd_request(OBD_MODE_CURRENT, OBD_PID_SPEED);
-            send_obd_request(OBD_MODE_CURRENT, OBD_PID_COOLANT);
-            send_obd_request(OBD_MODE_CURRENT, OBD_PID_HV_SOC);
-            send_obd_request(OBD_MODE_DTC, 0);
-            send_u8(ID_FAULT_CLEAR, 1);   /* battery still 65 C: refused */
-        }
-        if (t == FAULT_CLEAR_S)
-            send_u8(ID_FAULT_CLEAR, 1);   /* battery 40 C: accepted      */
-
-        /* Mission 7: attacks */
-        if (t == ATTACK_BADID_S)  attack_bad_id_and_length();
-        if (t == ATTACK_FLOOD_S)  attack_flood();
-        if (t == ATTACK_BADCHK_S) attack_bad_checksum();
-
-        /* end of tick */
-        send_u8(ID_TICK_SYNC, (uint8_t)t);
+        send_u8(ID_TICK_SYNC, (uint8_t)t);        /* end of tick */
         nanosleep(&tick_sleep, NULL);
     }
 }

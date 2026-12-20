@@ -1,0 +1,12 @@
+# Plausibility demo: LiDAR and camera must agree within 3 sigma = 1.34 m.
+#   10 s: 40.0 vs 41.0 m  -> agree (1.0 m), TTC 4.02 s, keep cruising
+#   20 s: 40.0 vs 46.0 m  -> DISAGREE (6.0 m): use nearer 40 m, cap 30 km/h
+#   30 s: 18.0 vs 30.0 m  -> DISAGREE: nearer 18 m -> TTC 1.80 s -> BRAKE
+#         Plain fusion would give 20.4 m, TTC 2.04 s -> NO brake. The check
+#         stops the car trusting a reading it cannot confirm.
+#   40 s: cleared
+0       SPEED_REQ       60
+10      OBSTACLE        40.0 41.0 10.0
+20      OBSTACLE        40.0 46.0 10.0
+30      OBSTACLE        18.0 30.0 10.0
+40      OBSTACLE_CLEAR

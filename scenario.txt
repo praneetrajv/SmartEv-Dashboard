@@ -1,0 +1,31 @@
+# SmartEV default drive: the 70-second scenario from the challenge brief.
+# Format:  <time s>  <EVENT>  [values]        '#' starts a comment
+# COOLANT, BATT_TEMP and OBSTACLE hold until changed; other events happen once.
+
+# time  event           values
+0       SPEED_REQ       40          # Mission 1: driver asks for 40 km/h
+0       MEDIA           1           #            and starts the music
+0       COOLANT         70          # normal readings
+0       BATT_TEMP       35
+
+10      SPEED_REQ       90          # Mission 2: highway
+
+15      ATTACK          BAD_ID      # Mission 7: unknown ID 0x666
+15      ATTACK          BAD_LEN     #            speed frame with wrong length
+16      ATTACK          FLOOD 8     #            8 speed frames in one tick
+17      ATTACK          BAD_CHK     #            corrupted checksum
+
+20      OBSTACLE        18.0 19.0 10.0   # Mission 3: lidar m, camera m, closing m/s
+25      ROAD_CLOSED     4 7              # Mission 4: row 4, column 7 closed
+30      OBSTACLE_CLEAR
+
+35      V2V             ACCEL       # Mission 5: junk packet, must be dropped
+35      V2V             BRAKE       #            real warning
+
+45      COOLANT         95          # Mission 6: coolant hot -> fan on
+50      COOLANT         78          #            cooled -> fan off
+55      BATT_TEMP       65          #            battery hot -> stop, P0A7E
+60      OBD_READ                    #            speed, coolant, charge, fault codes
+60      FAULT_CLEAR                 #            refused: battery still 65 C
+65      BATT_TEMP       40
+65      FAULT_CLEAR                 #            accepted: resume

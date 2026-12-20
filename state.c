@@ -2,12 +2,16 @@
  * state.c - decides the target speed and vehicle state every tick
  * Owner: Person B
  *
- * Rules are checked in priority order; the first that applies wins:
- *   1. battery fault  -> target 0,  BRAKE until stopped, then STOPPED
- *   2. obstacle       -> target 0,  BRAKE until stopped, then STOPPED
- *   3. V2V warning    -> target min(driver, 20 km/h), SLOW
- *   4. low battery    -> target min(driver, 30 km/h), SLOW
- *   5. driver request -> target = driver, CRUISE (STOPPED if request is 0)
+ * Rules are checked in priority order; the first that applies wins.
+ * The brief's five rules, plus the bonus safety rules marked *:
+ *   1. battery fault      -> target 0,  BRAKE until stopped, then STOPPED
+ *   2. *sensors lost      -> target 0,  BRAKE until stopped, then STOPPED
+ *   3. obstacle           -> target 0,  BRAKE until stopped, then STOPPED
+ *   4. V2V warning        -> target min(driver, 20 km/h), SLOW
+ *   5. *sensors stale     -> target min(driver, 20 km/h), SLOW
+ *   6. *sensors disagree  -> target min(driver, 30 km/h), SLOW
+ *   7. low battery        -> target min(driver, 30 km/h), SLOW
+ *   8. driver request     -> target = driver, CRUISE (STOPPED if request is 0)
  * Music is muted while the state is BRAKE.
  */
 #include "common.h"
@@ -31,6 +35,9 @@ const char *reason_name(arb_reason_t r)
     case REASON_V2V:        return "V2V";
     case REASON_OBSTACLE:   return "obstacle";
     case REASON_BATT_FAULT: return "battery fault";
+    case REASON_SENSOR_DISAGREE: return "sensors disagree";
+    case REASON_SENSOR_STALE:    return "sensors stale";
+    case REASON_SENSOR_LOST:     return "sensors lost";
     }
     return "?";
 }
@@ -53,6 +60,10 @@ void state_arbitrate(vehicle_t *v)
         target = 0.0f;
         state  = stop_state(v);
         reason = REASON_BATT_FAULT;
+    } else if (v->warnings & W_SENSOR_LOST) {
+        target = 0.0f;
+        state  = stop_state(v);
+        reason = REASON_SENSOR_LOST;
     } else if (v->warnings & W_OBSTACLE) {
         target = 0.0f;
         state  = stop_state(v);
@@ -61,6 +72,14 @@ void state_arbitrate(vehicle_t *v)
         target = min_f(v->driver_req_kmh, V2V_SPEED_KMH);
         state  = ST_SLOW;
         reason = REASON_V2V;
+    } else if (v->warnings & W_SENSOR_STALE) {
+        target = min_f(v->driver_req_kmh, STALE_SPEED_KMH);
+        state  = ST_SLOW;
+        reason = REASON_SENSOR_STALE;
+    } else if (v->warnings & W_SENSOR_DISAGREE) {
+        target = min_f(v->driver_req_kmh, DISAGREE_SPEED_KMH);
+        state  = ST_SLOW;
+        reason = REASON_SENSOR_DISAGREE;
     } else if (v->warnings & W_LOW_BATT) {
         target = min_f(v->driver_req_kmh, LOW_BATT_SPEED_KMH);
         state  = ST_SLOW;
