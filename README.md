@@ -46,8 +46,12 @@ as the live dashboard:
 ```json
 {"t":20,"speed":67.6,"target":0.0,"duty":0.0,"soc":69.29,"state":"BRAKE",
  "reason":"obstacle","accel":0,"brake":1,"music":"muted","fan":0,
- "coolant":70,"battery":35,"ttc":1.82,"row":0,"col":4,"warnings":"OBSTACLE"}
+ "coolant":70,"battery":35,"ttc":1.82,"row":0,"col":4,"warnings":"OBSTACLE",
+ "map":["****C...","*####...","**..#...",".*#.#.#.",".*#...##",".*####..",".*****#.","...#.**G"]}
 ```
+
+`map` is the 8x8 route map, one string per row: `C` car, `G` goal,
+`#` blocked, `*` route still ahead, `.` free.
 
 `ttc` is -1 when there is no obstacle. If nothing is listening the packets
 are simply dropped; the drive is never affected.

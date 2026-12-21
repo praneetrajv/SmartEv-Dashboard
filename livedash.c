@@ -100,20 +100,35 @@ static const char *lamp(bool on)
     return on ? "●" : "○";
 }
 
-static void draw_map(const vehicle_t *v, cell_t car)
+/* One map cell: 'C' car, 'G' goal, '#' blocked, '*' route still ahead,
+ * '.' free. Shared by the terminal map and the telemetry feed. */
+char map_cell(const vehicle_t *v, int r, int c)
+{
+    cell_t car = v->route.cells[v->route.idx];
+    if (r == car.row && c == car.col)
+        return 'C';
+    if (r == GOAL_ROW && c == GOAL_COL)
+        return 'G';
+    if (grid[r][c] == '#')
+        return '#';
+    for (uint8_t k = v->route.idx; k < v->route.len; k++)
+        if (v->route.cells[k].row == r && v->route.cells[k].col == c)
+            return '*';
+    return '.';
+}
+
+static void draw_map(const vehicle_t *v)
 {
     for (int r = 0; r < GRID_ROWS; r++) {
         fputs(r == 0 ? " MAP      " : "          ", stderr);
         for (int c = 0; c < GRID_COLS; c++) {
-            bool on_route = false;
-            for (uint8_t k = v->route.idx; k < v->route.len; k++)
-                if (v->route.cells[k].row == r && v->route.cells[k].col == c)
-                    on_route = true;
-            if (r == car.row && c == car.col)      fputs(BOLD GREEN "C " RESET, stderr);
-            else if (r == GOAL_ROW && c == GOAL_COL) fputs(BOLD "G " RESET, stderr);
-            else if (grid[r][c] == '#')            fputs(GREY "# " RESET, stderr);
-            else if (on_route)                     fputs(YELLOW "* " RESET, stderr);
-            else                                   fputs(". ", stderr);
+            switch (map_cell(v, r, c)) {
+            case 'C': fputs(BOLD GREEN "C " RESET, stderr); break;
+            case 'G': fputs(BOLD "G " RESET, stderr);       break;
+            case '#': fputs(GREY "# " RESET, stderr);       break;
+            case '*': fputs(YELLOW "* " RESET, stderr);     break;
+            default:  fputs(". ", stderr);                  break;
+            }
         }
         if (r == 0) fputs("   C car  G goal", stderr);
         if (r == 1) fputs("   * route  # blocked", stderr);
@@ -168,7 +183,7 @@ void livedash_task(vehicle_t *v)
             warning_names(s.warnings, warn, sizeof warn));
     fputs(rule, stderr);
 
-    draw_map(v, s.cell);
+    draw_map(v);
     fputs(rule, stderr);
 
     fputs(" recent events" EOL, stderr);

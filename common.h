@@ -397,6 +397,7 @@ void  livedash_enable(void);                                  /* livedash.c (bon
 void  livedash_note(const char *line);                        /* livedash.c: recent events */
 void  livedash_task(vehicle_t *v);                            /* livedash.c */
 void  livedash_finish(void);                                  /* livedash.c: restore terminal */
+char  map_cell(const vehicle_t *v, int row, int col);         /* livedash.c: C G # * . */
 bool  telemetry_open(void);                                   /* telemetry.c: UDP JSON feed (-u) */
 void  telemetry_task(vehicle_t *v);
 void  telemetry_close(void);
